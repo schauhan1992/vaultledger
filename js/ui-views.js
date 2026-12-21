@@ -284,8 +284,111 @@ KV.Views = (() => {
   }
 
   // =========================================================================
-  // 2. ENTITIES & GROUPS DIRECTORY
+  // 2. ENTITIES & GROUPS DIRECTORY (+ Secret Vault Ledgers & Card Vault Tabs)
   // =========================================================================
+  let revealedCards = new Set();
+  const remaskTimers = new Map();
+
+  function renderCardsVaultSection(root, ctx) {
+    const state = S().get();
+    const C = KV.Cards;
+    const allCards = S().getCards();
+    const cf = ctx.cardFilter || { q: '', scope: 'all' };
+    const q = (cf.q || '').toLowerCase().trim();
+
+    const filtered = allCards.filter((c) => {
+      if (cf.scope === 'business' && c.scope !== 'business') return false;
+      if (cf.scope === 'personal' && c.scope !== 'personal') return false;
+      if ((cf.scope === 'credit' || cf.scope === 'debit' || cf.scope === 'virtual') && c.cardType !== cf.scope) return false;
+      if (!q) return true;
+      const ent = c.entityId ? S().getEntity(c.entityId) : null;
+      return `${c.nickname} ${c.bank} ${c.holderName} ${c.number.slice(-4)} ${c.brand} ${ent?.name || ''}`.toLowerCase().includes(q);
+    });
+
+    return `
+      <div class="toolbar">
+        <div class="filters">
+          <input class="input" id="cv-search" placeholder="Search bank, last 4, nickname..." value="${U().esc(cf.q || '')}" style="max-width:250px;padding:6px 10px;" />
+          <div class="seg" id="cv-scope-seg">
+            ${[['all', 'All'], ['business', 'Business'], ['personal', 'Personal'], ['virtual', 'Virtual']].map(([k, lbl]) =>
+              `<button data-cscope="${k}" class="${cf.scope === k ? 'active' : ''}">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-add-card">+ Add Card</button>
+      </div>
+
+      ${!S().isVaultEncrypted() ? `<div class="card" style="border-color:rgba(245,158,11,0.38);background:var(--warn-soft);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="font-size:12.5px;"><strong>Enable AES-256-GCM before storing real cards:</strong> Right now your vault is PIN-gated only. Encrypt it so card numbers, CVVs &amp; PINs are never saved as readable JSON in browser storage.</div>
+        <button class="btn btn-xs btn-primary" id="btn-card-enc-prompt">Encrypt Vault Now</button>
+      </div>` : ''}
+
+      <div class="card-vault-grid">
+        ${filtered.map((card) => {
+          const b = C.BRANDS[card.brand] || C.BRANDS.other;
+          const isRev = revealedCards.has(card.id);
+          const expSt = C.expiryStatus(card.expiry);
+          const ent = card.entityId ? S().getEntity(card.entityId) : null;
+          return `
+            <div class="bank-card-wrap">
+              <div class="bank-card-visual" style="background:${b.grad};">
+                <div class="bc-top">
+                  <div>
+                    <div class="bc-nick">${U().esc(card.nickname)}</div>
+                    <div class="bc-bank">${U().esc(card.bank || (card.cardType.charAt(0).toUpperCase() + card.cardType.slice(1) + ' Card'))}</div>
+                  </div>
+                  <span class="bc-brand">${U().esc(b.label)}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <div class="bc-chip"></div>
+                  ${expSt.state === 'expired' ? `<span class="badge badge-danger">Expired</span>` : expSt.state === 'soon' ? `<span class="badge badge-warn">Expiring Soon</span>` : ''}
+                  ${card.cardType === 'virtual' ? `<span class="badge badge-sky">Virtual</span>` : ''}
+                </div>
+                <div class="bc-number">${U().esc(isRev ? C.formatNumber(card.number) : C.maskNumber(card.number))}</div>
+                <div class="bc-bottom">
+                  <div style="min-width:0;flex:1;">
+                    <div class="bc-lbl">Cardholder</div>
+                    <div class="bc-val truncate" style="font-family:var(--font);">${U().esc(card.holderName || '—')}</div>
+                  </div>
+                  <div>
+                    <div class="bc-lbl">Expires</div>
+                    <div class="bc-val">${U().esc(card.expiry || '—')}</div>
+                  </div>
+                  <div>
+                    <div class="bc-lbl">CVV</div>
+                    <div class="bc-val">${isRev ? U().esc(card.cvv || '—') : (card.cvv ? '•••' : '—')}</div>
+                  </div>
+                  ${card.pin ? `<div>
+                    <div class="bc-lbl">PIN</div>
+                    <div class="bc-val">${isRev ? U().esc(card.pin) : '••••'}</div>
+                  </div>` : ''}
+                </div>
+              </div>
+
+              <div class="bc-meta">
+                <span>${card.scope === 'business' ? '🏢 Business' : '👤 Personal'}${ent ? ` • ${U().esc(ent.name)}` : ''}</span>
+                <span>${card.creditLimitPaise > 0 ? `Limit ${U().formatMoney(card.creditLimitPaise)}` : ''}${card.billingDay ? ` • Bill day ${card.billingDay}` : ''}</span>
+              </div>
+
+              <div class="bc-actions">
+                <button class="btn btn-xs ${isRev ? 'btn-soft' : 'btn-outline'}" data-toggle-card="${U().esc(card.id)}">${isRev ? '🙈 Hide' : '👁 Reveal (20s)'}</button>
+                <button class="btn btn-xs btn-outline" data-copy-card="${U().esc(card.id)}::number">Copy #</button>
+                ${card.cvv ? `<button class="btn btn-xs btn-outline" data-copy-card="${U().esc(card.id)}::cvv">Copy CVV</button>` : ''}
+                ${card.expiry ? `<button class="btn btn-xs btn-outline" data-copy-card="${U().esc(card.id)}::expiry">Copy Exp</button>` : ''}
+                <button class="btn btn-xs btn-ghost" style="margin-left:auto;" data-edit-card="${U().esc(card.id)}">Edit</button>
+              </div>
+            </div>`;
+        }).join('') || `
+          <div class="card empty-state" style="grid-column:1 / -1;">
+            <div class="empty-icon">💳</div>
+            <div><strong>No cards saved yet.</strong></div>
+            <div style="font-size:12.5px;">Store business or personal credit, debit &amp; virtual cards securely — masked by default, encrypted with AES-256-GCM, and auto-cleared from memory on lock.</div>
+            <button class="btn btn-primary btn-sm" id="btn-empty-add-card" style="margin-top:6px;">+ Add Your First Card</button>
+          </div>`}
+      </div>
+    `;
+  }
+
   function renderEntities(root, ctx, forceVaultOnly = false) {
     const state = S().get();
     const activeId = state.activeUserId;
@@ -296,6 +399,9 @@ KV.Views = (() => {
       list = list.filter((e) => !e.isSecret || ctx.vaultUnlocked);
       if (ctx.entityFilter !== 'all') list = list.filter((e) => e.type === ctx.entityFilter);
     }
+
+    const vTab = forceVaultOnly ? (ctx.vaultTab || 'ledgers') : 'ledgers';
+    const cardCount = S().getCards().length;
 
     root.innerHTML = `
       <div class="toolbar">
@@ -310,18 +416,23 @@ KV.Views = (() => {
                  `<button data-ef="${f}" class="${ctx.entityFilter === f ? 'active' : ''}">${f === 'all' ? 'All' : U().ENTITY_TYPES[f].label}</button>`
                ).join('')}
              </div>`}
-        <button class="btn btn-primary btn-sm" id="btn-create-entity">
+        ${(!forceVaultOnly || vTab === 'ledgers') ? `<button class="btn btn-primary btn-sm" id="btn-create-entity">
           + ${forceVaultOnly ? 'New Secret Ledger' : 'Create Entity'}
-        </button>
+        </button>` : ''}
       </div>
 
-      ${forceVaultOnly ? `<div class="card" style="border-color:${S().isVaultEncrypted() ? 'rgba(16,185,129,0.32)' : 'rgba(245,158,11,0.32)'};background:${S().isVaultEncrypted() ? 'var(--brand-soft)' : 'var(--warn-soft)'};">
-        <div style="font-size:13px;">${S().isVaultEncrypted()
-          ? `<strong>AES-256-GCM Active:</strong> Secret entities, amounts, notes &amp; receipts are encrypted client-side with PBKDF2-SHA256 before writing to storage. Re-locking wipes plaintext from memory immediately. Auto-lock: <strong>${S().get().settings.autoLockMinutes ? S().get().settings.autoLockMinutes + ' min' : 'Off'}</strong>.`
-          : `<strong>Upgrade Recommended:</strong> Right now your Secret Vault is hidden behind PIN <code>9999</code>, but stored as readable JSON in browser storage. Enable <strong>AES-256-GCM Encryption</strong> so even inspecting browser storage reveals only ciphertext.`}</div>
-      </div>` : ''}
+      ${forceVaultOnly ? `
+        <div class="card" style="border-color:${S().isVaultEncrypted() ? 'rgba(16,185,129,0.32)' : 'rgba(245,158,11,0.32)'};background:${S().isVaultEncrypted() ? 'var(--brand-soft)' : 'var(--warn-soft)'};">
+          <div style="font-size:13px;">${S().isVaultEncrypted()
+            ? `<strong>AES-256-GCM Active:</strong> Secret entities, amounts, notes, receipts <strong>and saved cards</strong> are encrypted client-side with PBKDF2-SHA256 before writing to storage. Re-locking wipes plaintext from memory immediately. Auto-lock: <strong>${S().get().settings.autoLockMinutes ? S().get().settings.autoLockMinutes + ' min' : 'Off'}</strong>.`
+            : `<strong>Upgrade Recommended:</strong> Right now your Secret Vault is hidden behind PIN <code>9999</code>, but stored as readable JSON in browser storage. Enable <strong>AES-256-GCM Encryption</strong> so even inspecting browser storage reveals only ciphertext.`}</div>
+        </div>
+        <div class="seg" style="align-self:flex-start;">
+          <button data-vtab="ledgers" class="${vTab === 'ledgers' ? 'active' : ''}">📒 Private Ledgers (${list.length})</button>
+          <button data-vtab="cards" class="${vTab === 'cards' ? 'active' : ''}">💳 Cards Vault (${cardCount})</button>
+        </div>` : ''}
 
-      <div class="grid-auto">
+      ${(forceVaultOnly && vTab === 'cards') ? renderCardsVaultSection(root, ctx) : `<div class="grid-auto">
         ${list.map((e) => {
           const s = SP().entitySummary(e.id, state.transactions);
           const myBal = s.balances[activeId] || 0;
@@ -367,17 +478,65 @@ KV.Views = (() => {
               </div>
             </div>`;
         }).join('') || `<div class="card empty-state"><div class="empty-icon">📂</div><div>No entities found in this filter.</div></div>`}
-      </div>
-    `;
-
+      </div>`}`;
+    if (!ctx.vaultUnlocked && revealedCards.size) revealedCards.clear();
     root.querySelector('#btn-create-entity')?.addEventListener('click', () =>
       KV.Modals.openEntityModal(null, forceVaultOnly ? 'vault' : 'company')
     );
     root.querySelector('#btn-relock-vault')?.addEventListener('click', () => {
+      revealedCards.clear();
       KV.UI.lockVaultNow();
     });
     root.querySelector('#btn-upgrade-enc')?.addEventListener('click', () => {
       KV.Modals.openVaultEncryptModal('enable');
+    });
+    root.querySelector('#btn-card-enc-prompt')?.addEventListener('click', () => {
+      KV.Modals.openVaultEncryptModal('enable');
+    });
+    root.querySelectorAll('[data-vtab]').forEach((b) => {
+      b.addEventListener('click', () => { ctx.vaultTab = b.dataset.vtab; KV.UI.render(); });
+    });
+    root.querySelector('#btn-add-card')?.addEventListener('click', () => KV.Modals.openCardModal());
+    root.querySelector('#btn-empty-add-card')?.addEventListener('click', () => KV.Modals.openCardModal());
+    root.querySelectorAll('[data-edit-card]').forEach((b) => {
+      b.addEventListener('click', () => KV.Modals.openCardModal(b.dataset.editCard));
+    });
+    root.querySelectorAll('[data-cscope]').forEach((b) => {
+      b.addEventListener('click', () => { ctx.cardFilter.scope = b.dataset.cscope; KV.UI.render(); });
+    });
+    let csTimer;
+    root.querySelector('#cv-search')?.addEventListener('input', (e) => {
+      ctx.cardFilter.q = e.target.value;
+      clearTimeout(csTimer);
+      csTimer = setTimeout(() => KV.UI.render(), 180);
+    });
+    root.querySelectorAll('[data-toggle-card]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cid = b.dataset.toggleCard;
+        if (revealedCards.has(cid)) {
+          revealedCards.delete(cid);
+          if (remaskTimers.has(cid)) { clearTimeout(remaskTimers.get(cid)); remaskTimers.delete(cid); }
+        } else {
+          revealedCards.add(cid);
+          if (remaskTimers.has(cid)) clearTimeout(remaskTimers.get(cid));
+          remaskTimers.set(cid, setTimeout(() => {
+            revealedCards.delete(cid);
+            remaskTimers.delete(cid);
+            if (KV.UI.ctx.view === 'vault' && KV.UI.ctx.vaultTab === 'cards') KV.UI.render();
+          }, 20000));
+        }
+        KV.UI.render();
+      });
+    });
+    root.querySelectorAll('[data-copy-card]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const [cid, field] = b.dataset.copyCard.split('::');
+        const card = S().getCards().find((c) => c.id === cid);
+        if (!card) return;
+        const map = { number: ['Card number', card.number], cvv: ['CVV', card.cvv], expiry: ['Expiry', card.expiry], holder: ['Cardholder', card.holderName] };
+        const [lbl, val] = map[field] || ['Field', ''];
+        KV.Cards.copySensitive(val, lbl, 30);
+      });
     });
     root.querySelectorAll('[data-ef]').forEach((b) => {
       b.addEventListener('click', () => { ctx.entityFilter = b.dataset.ef; KV.UI.render(); });

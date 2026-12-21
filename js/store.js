@@ -30,6 +30,7 @@ KV.Store = (() => {
       vaultHint: '',
       ...state.settings
     };
+    if (!Array.isArray(state.cards)) state.cards = [];
     return state;
   }
 
@@ -57,7 +58,8 @@ KV.Store = (() => {
       const eid = k.split('::')[0];
       if (secretIds.has(eid)) secretLocks[k] = v;
     });
-    return { secretEntities, secretIds, secretTxs, secretLogs, secretLocks };
+    const secretCards = Array.isArray(src.cards) ? src.cards : [];
+    return { secretEntities, secretIds, secretTxs, secretLogs, secretLocks, secretCards };
   }
 
   function stripVaultFromState(src) {
@@ -69,7 +71,8 @@ KV.Store = (() => {
       entities: (src.entities || []).filter((e) => !secretIds.has(e.id)),
       transactions: (src.transactions || []).filter((t) => !secretIds.has(t.entityId)),
       auditLogs: (src.auditLogs || []).filter((l) => !l.entityId || !secretIds.has(l.entityId)),
-      monthLocks: cleanLocks
+      monthLocks: cleanLocks,
+      cards: []
     };
   }
 
@@ -83,6 +86,7 @@ KV.Store = (() => {
     state.auditLogs = (slice.auditLogs || []).concat(state.auditLogs.filter((l) => !logIds.has(l.id)));
     state.auditLogs.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     state.monthLocks = { ...(state.monthLocks || {}), ...(slice.monthLocks || {}) };
+    state.cards = Array.isArray(slice.cards) ? slice.cards : [];
   }
 
   function writeToDisk(diskObj) {
@@ -99,15 +103,16 @@ KV.Store = (() => {
 
     if (state.settings.vaultEncrypted) {
       if (vaultPassphrase && KV.Crypto.isAvailable()) {
-        // Never write plaintext secret records to localStorage!
-        const { secretEntities, secretTxs, secretLogs, secretLocks } = extractVaultSlice(state);
+        // Never write plaintext secret records or cards to localStorage!
+        const { secretEntities, secretTxs, secretLogs, secretLocks, secretCards } = extractVaultSlice(state);
         const publicSnapshot = stripVaultFromState(state);
         const passCopy = vaultPassphrase;
         const payload = {
           entities: secretEntities,
           transactions: secretTxs,
           auditLogs: secretLogs,
-          monthLocks: secretLocks
+          monthLocks: secretLocks,
+          cards: secretCards
         };
         persistChain = persistChain.then(async () => {
           try {
@@ -145,12 +150,13 @@ KV.Store = (() => {
     if (!KV.Crypto.isAvailable()) {
       throw new Error('Web Crypto API unavailable. Open VaultLedger over http://localhost or https://.');
     }
-    const { secretEntities, secretTxs, secretLogs, secretLocks } = extractVaultSlice(state);
+    const { secretEntities, secretTxs, secretLogs, secretLocks, secretCards } = extractVaultSlice(state);
     const payload = {
       entities: secretEntities,
       transactions: secretTxs,
       auditLogs: secretLogs,
-      monthLocks: secretLocks
+      monthLocks: secretLocks,
+      cards: secretCards
     };
     const envelope = await KV.Crypto.encryptJSON(payload, passphrase);
     state.encryptedVault = envelope;
@@ -208,15 +214,84 @@ KV.Store = (() => {
   function lockVaultMemory() {
     if (!state) return;
     if (state.settings.vaultEncrypted && vaultPassphrase) {
-      // Flush pending re-encryption first, then wipe plaintext secret records from RAM
+      // Wipe plaintext secret records & cards from RAM immediately
       const stripped = stripVaultFromState(state);
       state.entities = stripped.entities;
       state.transactions = stripped.transactions;
       state.auditLogs = stripped.auditLogs;
       state.monthLocks = stripped.monthLocks;
+      state.cards = [];
       vaultPassphrase = null;
     }
     listeners.forEach((fn) => fn(state));
+  }
+
+  // ---------- Encrypted Credit Card Vault CRUD ----------
+  function getCards() {
+    return Array.isArray(get().cards) ? get().cards : [];
+  }
+
+  function saveCard(data) {
+    if (!Array.isArray(state.cards)) state.cards = [];
+    const digits = KV.Cards.digitsOnly(data.number);
+    const brand = data.brand && data.brand !== 'auto' ? data.brand : KV.Cards.detectBrand(digits);
+    const now = new Date().toISOString();
+    if (!data.id) {
+      const card = {
+        id: KV.Utils.uid('crd'),
+        nickname: (data.nickname || '').trim() || `${KV.Cards.BRANDS[brand]?.label || 'Card'} •••• ${KV.Cards.last4(digits)}`,
+        holderName: (data.holderName || '').trim(),
+        number: digits,
+        brand,
+        expiry: KV.Cards.formatExpiry(data.expiry),
+        cvv: String(data.cvv || '').replace(/\D/g, '').slice(0, 4),
+        pin: String(data.pin || '').replace(/\D/g, '').slice(0, 6),
+        bank: (data.bank || '').trim(),
+        cardType: data.cardType || 'credit', // credit | debit | virtual
+        scope: data.scope || 'business', // business | personal
+        entityId: data.entityId || '',
+        creditLimitPaise: KV.Utils.toPaise(data.creditLimit || 0),
+        billingDay: data.billingDay ? Number(data.billingDay) : null,
+        billingAddress: (data.billingAddress || '').trim(),
+        notes: (data.notes || '').trim(),
+        createdAt: now,
+        updatedAt: now
+      };
+      state.cards.unshift(card);
+      save();
+      return card;
+    } else {
+      const idx = state.cards.findIndex((c) => c.id === data.id);
+      if (idx === -1) return null;
+      const updated = {
+        ...state.cards[idx],
+        nickname: (data.nickname || '').trim(),
+        holderName: (data.holderName || '').trim(),
+        number: digits,
+        brand,
+        expiry: KV.Cards.formatExpiry(data.expiry),
+        cvv: String(data.cvv || '').replace(/\D/g, '').slice(0, 4),
+        pin: String(data.pin || '').replace(/\D/g, '').slice(0, 6),
+        bank: (data.bank || '').trim(),
+        cardType: data.cardType || 'credit',
+        scope: data.scope || 'business',
+        entityId: data.entityId || '',
+        creditLimitPaise: KV.Utils.toPaise(data.creditLimit || 0),
+        billingDay: data.billingDay ? Number(data.billingDay) : null,
+        billingAddress: (data.billingAddress || '').trim(),
+        notes: (data.notes || '').trim(),
+        updatedAt: now
+      };
+      state.cards[idx] = updated;
+      save();
+      return updated;
+    }
+  }
+
+  function deleteCard(cardId) {
+    if (!Array.isArray(state.cards)) return;
+    state.cards = state.cards.filter((c) => c.id !== cardId);
+    save();
   }
 
   function subscribe(fn) {
@@ -553,6 +628,7 @@ KV.Store = (() => {
     load, save, subscribe, get, ensureDefaultPins,
     isVaultEncrypted, isVaultDecryptedInMemory,
     enableVaultEncryption, unlockEncryptedVault, changeVaultPassphrase, disableVaultEncryption, lockVaultMemory,
+    getCards, saveCard, deleteCard,
     getMember, memberName, getEntity, getActiveUser, visibleEntities,
     isMonthLocked, toggleMonthLock,
     addMember, saveEntity, archiveEntity,

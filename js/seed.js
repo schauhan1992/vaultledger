@@ -408,6 +408,7 @@ KV.Seed = (() => {
       entities,
       transactions,
       auditLogs,
+      cards: [],
       monthLocks: {},
       lastUpdated: now
     };
