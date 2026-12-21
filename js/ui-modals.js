@@ -1257,9 +1257,165 @@ KV.Modals = (() => {
     });
   }
 
+  // =========================================================================
+  // 7. ENCRYPTED LOGIN & BANK ACCOUNT MODAL (WITH PASSWORD GENERATOR)
+  // =========================================================================
+  function openCredentialModal(credId = null, defaultKind = 'login') {
+    const state = S().get();
+    const editing = credId ? S().getCredentials().find((c) => c.id === credId) : null;
+    let kind = editing?.kind || defaultKind;
+    const companies = state.entities.filter((e) => !e.isArchived && e.type === 'company');
+
+    const html = `
+      <div class="modal-header">
+        <h3>${editing ? 'Edit Encrypted Entry' : (kind === 'bank' ? 'Add Encrypted Bank Account' : 'Add Encrypted Login')}</h3>
+        <button class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="cred-form" class="modal-body">
+        ${!S().isVaultEncrypted() ? `<div class="badge badge-warn" style="align-self:stretch;justify-content:space-between;padding:8px 10px;border-radius:10px;white-space:normal;">
+          <span>⚠ Enable AES-256-GCM encryption first so secrets are never stored in plaintext.</span>
+          <button type="button" class="btn btn-xs btn-primary" id="cred-enc-now">Encrypt Now</button>
+        </div>` : `<div class="badge badge-brand" style="align-self:flex-start;">🛡️ Protected by AES-256-GCM</div>`}
+
+        <div class="seg" style="align-self:flex-start;">
+          <button type="button" data-mkind="login" class="${kind === 'login' ? 'active' : ''}">🔑 Login / Password</button>
+          <button type="button" data-mkind="bank" class="${kind === 'bank' ? 'active' : ''}">🏦 Bank Account</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field span-2">
+            <label>Title / Label</label>
+            <input class="input" id="crf-title" required placeholder="e.g., AWS Console, Apex Checking Account" value="${U().esc(editing?.title || '')}" />
+          </div>
+          <div id="crf-kind-fields" class="span-2 form-grid"></div>
+          <div class="field span-2">
+            <label>Password / NetBanking Password</label>
+            <div style="display:flex;gap:5px;">
+              <input class="input mono" type="password" id="crf-pass" autocomplete="new-password" placeholder="••••••••••••" value="${U().esc(editing?.password || '')}" />
+              <button type="button" class="icon-btn" id="crf-toggle-pass" title="Show/Hide Password">👁</button>
+              <button type="button" class="btn btn-sm btn-soft" id="crf-gen-pass" title="Generate strong password">⚡ Generate</button>
+            </div>
+            <div class="progress" style="margin-top:4px;"><div id="crf-str-bar" style="width:0%;background:var(--danger);"></div></div>
+            <span class="field-hint" id="crf-str-lbl">Password strength</span>
+          </div>
+          <div class="field">
+            <label>Transaction / Login PIN (optional)</label>
+            <input class="input mono" type="password" id="crf-pin" autocomplete="new-password" placeholder="••••" value="${U().esc(editing?.pin || '')}" />
+          </div>
+          <div class="field">
+            <label>Linked Entity (optional)</label>
+            <select class="select" id="crf-entity">
+              <option value="">None / General</option>
+              ${companies.map((e) => `<option value="${U().esc(e.id)}" ${editing?.entityId === e.id ? 'selected' : ''}>${U().esc(e.icon)} ${U().esc(e.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field span-2">
+            <label>2FA / Recovery Codes / Notes (encrypted)</label>
+            <textarea class="textarea" id="crf-notes" placeholder="Backup codes, branch phone, security Qs...">${U().esc(editing?.notes || '')}</textarea>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <div>${editing ? `<button type="button" class="btn btn-sm btn-danger-soft" id="crf-delete">Delete</button>` : ''}</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+          <button type="submit" form="cred-form" class="btn btn-primary">${editing ? 'Save Changes' : 'Save Encrypted'}</button>
+        </div>
+      </div>
+    `;
+
+    KV.UI.openModal(html, {
+      size: 'wide',
+      onMount: (d) => {
+        const dyn = d.querySelector('#crf-kind-fields');
+        const passInp = d.querySelector('#crf-pass');
+
+        function renderKindFields() {
+          if (kind === 'bank') {
+            dyn.innerHTML = `
+              <div class="field"><label>Bank Name</label><input class="input" id="crf-bank" placeholder="e.g., First National Bank" value="${U().esc(editing?.bankName || '')}" /></div>
+              <div class="field"><label>Account Holder</label><input class="input" id="crf-holder" placeholder="Company or personal name" value="${U().esc(editing?.accountHolder || '')}" /></div>
+              <div class="field"><label>Account Number</label><input class="input mono" id="crf-acct" placeholder="Account number" value="${U().esc(editing?.accountNumber || '')}" /></div>
+              <div class="field"><label>IFSC / Routing / SWIFT</label><input class="input mono" id="crf-routing" placeholder="Routing or IFSC code" value="${U().esc(editing?.routingCode || '')}" /></div>
+              <div class="field"><label>UPI ID (optional)</label><input class="input mono" id="crf-upi" placeholder="name@bank" value="${U().esc(editing?.upiId || '')}" /></div>
+              <div class="field"><label>NetBanking Username</label><input class="input mono" id="crf-user" placeholder="Customer ID / Username" value="${U().esc(editing?.username || '')}" /></div>
+            `;
+          } else {
+            dyn.innerHTML = `
+              <div class="field"><label>Website / App URL</label><input class="input" id="crf-url" placeholder="https://console.aws.amazon.com" value="${U().esc(editing?.url || '')}" /></div>
+              <div class="field"><label>Username / Email</label><input class="input mono" id="crf-user" placeholder="alex@company.com" value="${U().esc(editing?.username || '')}" /></div>
+            `;
+          }
+        }
+        function updateStrength() {
+          const val = passInp.value;
+          const sc = KV.Crypto.scorePassphrase(val);
+          d.querySelector('#crf-str-bar').style.width = val ? sc.pct + '%' : '0%';
+          d.querySelector('#crf-str-bar').style.background = sc.color;
+          d.querySelector('#crf-str-lbl').textContent = val ? `Strength: ${sc.label} (${val.length} chars)` : 'Password strength';
+        }
+        renderKindFields();
+        updateStrength();
+
+        d.querySelectorAll('[data-mkind]').forEach((b) => {
+          b.addEventListener('click', () => {
+            kind = b.dataset.mkind;
+            d.querySelectorAll('[data-mkind]').forEach((x) => x.classList.toggle('active', x.dataset.mkind === kind));
+            renderKindFields();
+          });
+        });
+        passInp.addEventListener('input', updateStrength);
+        d.querySelector('#crf-toggle-pass').addEventListener('click', () => {
+          passInp.type = passInp.type === 'password' ? 'text' : 'password';
+        });
+        d.querySelector('#crf-gen-pass').addEventListener('click', () => {
+          const pw = KV.Secrets.generatePassword({ length: 20, upper: true, lower: true, digits: true, symbols: true });
+          passInp.value = pw;
+          passInp.type = 'text';
+          updateStrength();
+          U().toast('Generated strong 20-char password');
+        });
+        d.querySelector('#cred-enc-now')?.addEventListener('click', () => openVaultEncryptModal('enable'));
+        d.querySelector('#crf-delete')?.addEventListener('click', () => {
+          if (confirm(`Permanently delete "${editing.title}" from your vault?`)) {
+            S().deleteCredential(editing.id);
+            U().toast('Entry deleted');
+            KV.UI.closeModal();
+            KV.UI.render();
+          }
+        });
+        d.querySelector('#cred-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const title = d.querySelector('#crf-title').value.trim();
+          if (!title) return;
+          S().saveCredential({
+            id: editing?.id,
+            kind,
+            title,
+            url: d.querySelector('#crf-url')?.value || '',
+            username: d.querySelector('#crf-user')?.value || '',
+            password: passInp.value,
+            pin: d.querySelector('#crf-pin').value,
+            bankName: d.querySelector('#crf-bank')?.value || '',
+            accountHolder: d.querySelector('#crf-holder')?.value || '',
+            accountNumber: d.querySelector('#crf-acct')?.value || '',
+            routingCode: d.querySelector('#crf-routing')?.value || '',
+            upiId: d.querySelector('#crf-upi')?.value || '',
+            entityId: d.querySelector('#crf-entity').value,
+            notes: d.querySelector('#crf-notes').value
+          });
+          KV.UI.ctx.vaultTab = 'creds';
+          U().toast(S().isVaultEncrypted() ? 'Saved & encrypted with AES-256-GCM!' : 'Saved (enable AES-256 encryption for full safety)');
+          KV.UI.closeModal();
+          KV.UI.render();
+        });
+      }
+    });
+  }
+
   return {
     openTxModal, openTxDetailModal, openEntityModal, openAddMemberModal,
     openSettingsModal, openVaultUnlockModal, openVaultEncryptModal, openEncryptedBackupModal,
-    openCardModal
+    openCardModal, openCredentialModal
   };
 })();

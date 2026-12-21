@@ -1,21 +1,22 @@
-const CACHE_NAME = 'vaultledger-v5';
+const CACHE_NAME = 'vaultledger-v6';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './assets/icon.svg',
-  './css/styles.css?v=5',
-  './js/utils.js?v=5',
-  './js/crypto.js?v=5',
-  './js/cards.js?v=5',
-  './js/seed.js?v=5',
-  './js/store.js?v=5',
-  './js/splits.js?v=5',
-  './js/parser.js?v=5',
-  './js/ui-core.js?v=5',
-  './js/ui-views.js?v=5',
-  './js/ui-modals.js?v=5',
-  './js/app.js?v=5'
+  './css/styles.css?v=6',
+  './js/utils.js?v=6',
+  './js/crypto.js?v=6',
+  './js/cards.js?v=6',
+  './js/secrets.js?v=6',
+  './js/seed.js?v=6',
+  './js/store.js?v=6',
+  './js/splits.js?v=6',
+  './js/parser.js?v=6',
+  './js/ui-core.js?v=6',
+  './js/ui-views.js?v=6',
+  './js/ui-modals.js?v=6',
+  './js/app.js?v=6'
 ];
 
 self.addEventListener('install', (event) => {

@@ -287,7 +287,95 @@ KV.Views = (() => {
   // 2. ENTITIES & GROUPS DIRECTORY (+ Secret Vault Ledgers & Card Vault Tabs)
   // =========================================================================
   let revealedCards = new Set();
+  let revealedCreds = new Set();
   const remaskTimers = new Map();
+
+  function renderCredsVaultSection(root, ctx) {
+    const SEC = KV.Secrets;
+    const allCreds = S().getCredentials();
+    const cf = ctx.credFilter || { q: '', kind: 'all' };
+    const q = (cf.q || '').toLowerCase().trim();
+
+    const filtered = allCreds.filter((c) => {
+      if (cf.kind !== 'all' && c.kind !== cf.kind) return false;
+      if (!q) return true;
+      const ent = c.entityId ? S().getEntity(c.entityId) : null;
+      return `${c.title} ${c.username} ${c.bankName} ${c.url} ${c.upiId} ${ent?.name || ''}`.toLowerCase().includes(q);
+    });
+
+    return `
+      <div class="toolbar">
+        <div class="filters">
+          <input class="input" id="cr-search" placeholder="Search logins, banks, UPI..." value="${U().esc(cf.q || '')}" style="max-width:250px;padding:6px 10px;" />
+          <div class="seg">
+            ${[['all', 'All'], ['login', 'Logins'], ['bank', 'Bank Accounts']].map(([k, lbl]) =>
+              `<button data-ckind="${k}" class="${cf.kind === k ? 'active' : ''}">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+        <div class="filters">
+          <button class="btn btn-sm btn-outline" id="btn-add-bank">+ Bank Account</button>
+          <button class="btn btn-sm btn-primary" id="btn-add-login">+ Add Login</button>
+        </div>
+      </div>
+
+      ${!S().isVaultEncrypted() ? `<div class="card" style="border-color:rgba(245,158,11,0.38);background:var(--warn-soft);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="font-size:12.5px;"><strong>Enable AES-256-GCM before saving real passwords or bank accounts.</strong></div>
+        <button class="btn btn-xs btn-primary" id="btn-card-enc-prompt">Encrypt Vault Now</button>
+      </div>` : ''}
+
+      <div class="grid-auto">
+        ${filtered.map((item) => {
+          const isRev = revealedCreds.has(item.id);
+          const ent = item.entityId ? S().getEntity(item.entityId) : null;
+          const isBank = item.kind === 'bank';
+          const safeHref = item.url ? SEC.safeUrl(item.url) : '';
+          return `
+            <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;align-items:flex-start;gap:10px;">
+                <div class="entity-icon" style="background:${isBank ? 'var(--sky-soft)' : 'var(--info-soft)'};width:38px;height:38px;font-size:17px;">${isBank ? '🏦' : '🔑'}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:700;font-size:14.5px;" class="truncate">${U().esc(item.title)}</div>
+                  <div class="muted" style="font-size:11.5px;">${isBank ? U().esc(item.bankName || 'Bank Account') : U().esc(item.username || 'Login')}${ent ? ` • ${U().esc(ent.name)}` : ''}</div>
+                </div>
+                <span class="badge ${isBank ? 'badge-sky' : 'badge-info'}">${isBank ? 'Bank' : 'Login'}</span>
+              </div>
+
+              <div class="split-box" style="gap:6px;padding:10px;font-size:12.5px;">
+                ${isBank ? `
+                  <div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">Account #</span><span class="mono">${U().esc(isRev ? (item.accountNumber || '—') : SEC.maskAccount(item.accountNumber))}</span></div>
+                  ${item.routingCode ? `<div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">IFSC / Routing</span><span class="mono">${U().esc(item.routingCode)}</span></div>` : ''}
+                  ${item.upiId ? `<div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">UPI ID</span><span class="mono">${U().esc(item.upiId)}</span></div>` : ''}
+                ` : `
+                  ${safeHref ? `<div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">URL</span><a href="${U().esc(safeHref)}" target="_blank" rel="noopener noreferrer" class="truncate" style="max-width:190px;">${U().esc(item.url)}</a></div>` : ''}
+                  <div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">Username</span><span class="mono truncate" style="max-width:190px;">${U().esc(item.username || '—')}</span></div>
+                `}
+                <div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">Password</span><span class="mono">${isRev ? U().esc(item.password || '—') : (item.password ? '••••••••••••' : '—')}</span></div>
+                ${item.pin ? `<div style="display:flex;justify-content:space-between;gap:8px;"><span class="muted">Tx PIN</span><span class="mono">${isRev ? U().esc(item.pin) : '••••'}</span></div>` : ''}
+              </div>
+
+              <div class="bc-actions">
+                <button class="btn btn-xs ${isRev ? 'btn-soft' : 'btn-outline'}" data-toggle-cred="${U().esc(item.id)}">${isRev ? '🙈 Hide' : '👁 Reveal (20s)'}</button>
+                ${isBank && item.accountNumber ? `<button class="btn btn-xs btn-outline" data-copy-cred="${U().esc(item.id)}::accountNumber">Copy Acct</button>` : ''}
+                ${!isBank && item.username ? `<button class="btn btn-xs btn-outline" data-copy-cred="${U().esc(item.id)}::username">Copy User</button>` : ''}
+                ${item.password ? `<button class="btn btn-xs btn-outline" data-copy-cred="${U().esc(item.id)}::password">Copy Pass</button>` : ''}
+                ${isBank && item.upiId ? `<button class="btn btn-xs btn-outline" data-copy-cred="${U().esc(item.id)}::upiId">Copy UPI</button>` : ''}
+                <button class="btn btn-xs btn-ghost" style="margin-left:auto;" data-edit-cred="${U().esc(item.id)}">Edit</button>
+              </div>
+            </div>`;
+        }).join('') || `
+          <div class="card empty-state" style="grid-column:1 / -1;">
+            <div class="empty-icon">🔑</div>
+            <div><strong>No logins or bank accounts saved yet.</strong></div>
+            <div style="font-size:12.5px;">Encrypted with AES-256-GCM, masked by default, with a built-in strong password generator.</div>
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <button class="btn btn-outline btn-sm" id="btn-empty-add-bank">+ Bank Account</button>
+              <button class="btn btn-primary btn-sm" id="btn-empty-add-login">+ Add Login</button>
+            </div>
+          </div>`}
+      </div>
+    `;
+  }
 
   function renderCardsVaultSection(root, ctx) {
     const state = S().get();
@@ -402,6 +490,7 @@ KV.Views = (() => {
 
     const vTab = forceVaultOnly ? (ctx.vaultTab || 'ledgers') : 'ledgers';
     const cardCount = S().getCards().length;
+    const credCount = S().getCredentials().length;
 
     root.innerHTML = `
       <div class="toolbar">
@@ -427,12 +516,13 @@ KV.Views = (() => {
             ? `<strong>AES-256-GCM Active:</strong> Secret entities, amounts, notes, receipts <strong>and saved cards</strong> are encrypted client-side with PBKDF2-SHA256 before writing to storage. Re-locking wipes plaintext from memory immediately. Auto-lock: <strong>${S().get().settings.autoLockMinutes ? S().get().settings.autoLockMinutes + ' min' : 'Off'}</strong>.`
             : `<strong>Upgrade Recommended:</strong> Right now your Secret Vault is hidden behind PIN <code>9999</code>, but stored as readable JSON in browser storage. Enable <strong>AES-256-GCM Encryption</strong> so even inspecting browser storage reveals only ciphertext.`}</div>
         </div>
-        <div class="seg" style="align-self:flex-start;">
+        <div class="seg" style="align-self:flex-start;flex-wrap:wrap;">
           <button data-vtab="ledgers" class="${vTab === 'ledgers' ? 'active' : ''}">📒 Private Ledgers (${list.length})</button>
           <button data-vtab="cards" class="${vTab === 'cards' ? 'active' : ''}">💳 Cards Vault (${cardCount})</button>
+          <button data-vtab="creds" class="${vTab === 'creds' ? 'active' : ''}">🔑 Logins &amp; Banks (${credCount})</button>
         </div>` : ''}
 
-      ${(forceVaultOnly && vTab === 'cards') ? renderCardsVaultSection(root, ctx) : `<div class="grid-auto">
+      ${(forceVaultOnly && vTab === 'cards') ? renderCardsVaultSection(root, ctx) : (forceVaultOnly && vTab === 'creds') ? renderCredsVaultSection(root, ctx) : `<div class="grid-auto">
         ${list.map((e) => {
           const s = SP().entitySummary(e.id, state.transactions);
           const myBal = s.balances[activeId] || 0;
@@ -479,12 +569,13 @@ KV.Views = (() => {
             </div>`;
         }).join('') || `<div class="card empty-state"><div class="empty-icon">📂</div><div>No entities found in this filter.</div></div>`}
       </div>`}`;
-    if (!ctx.vaultUnlocked && revealedCards.size) revealedCards.clear();
+    if (!ctx.vaultUnlocked && (revealedCards.size || revealedCreds.size)) { revealedCards.clear(); revealedCreds.clear(); }
     root.querySelector('#btn-create-entity')?.addEventListener('click', () =>
       KV.Modals.openEntityModal(null, forceVaultOnly ? 'vault' : 'company')
     );
     root.querySelector('#btn-relock-vault')?.addEventListener('click', () => {
       revealedCards.clear();
+      revealedCreds.clear();
       KV.UI.lockVaultNow();
     });
     root.querySelector('#btn-upgrade-enc')?.addEventListener('click', () => {
@@ -536,6 +627,50 @@ KV.Views = (() => {
         const map = { number: ['Card number', card.number], cvv: ['CVV', card.cvv], expiry: ['Expiry', card.expiry], holder: ['Cardholder', card.holderName] };
         const [lbl, val] = map[field] || ['Field', ''];
         KV.Cards.copySensitive(val, lbl, 30);
+      });
+    });
+    // Credentials & Bank Accounts Vault events
+    root.querySelector('#btn-add-login')?.addEventListener('click', () => KV.Modals.openCredentialModal(null, 'login'));
+    root.querySelector('#btn-add-bank')?.addEventListener('click', () => KV.Modals.openCredentialModal(null, 'bank'));
+    root.querySelector('#btn-empty-add-login')?.addEventListener('click', () => KV.Modals.openCredentialModal(null, 'login'));
+    root.querySelector('#btn-empty-add-bank')?.addEventListener('click', () => KV.Modals.openCredentialModal(null, 'bank'));
+    root.querySelectorAll('[data-edit-cred]').forEach((b) => {
+      b.addEventListener('click', () => KV.Modals.openCredentialModal(b.dataset.editCred));
+    });
+    root.querySelectorAll('[data-ckind]').forEach((b) => {
+      b.addEventListener('click', () => { ctx.credFilter.kind = b.dataset.ckind; KV.UI.render(); });
+    });
+    let crTimer;
+    root.querySelector('#cr-search')?.addEventListener('input', (e) => {
+      ctx.credFilter.q = e.target.value;
+      clearTimeout(crTimer);
+      crTimer = setTimeout(() => KV.UI.render(), 180);
+    });
+    root.querySelectorAll('[data-toggle-cred]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const id = b.dataset.toggleCred;
+        if (revealedCreds.has(id)) {
+          revealedCreds.delete(id);
+          if (remaskTimers.has('c_' + id)) { clearTimeout(remaskTimers.get('c_' + id)); remaskTimers.delete('c_' + id); }
+        } else {
+          revealedCreds.add(id);
+          if (remaskTimers.has('c_' + id)) clearTimeout(remaskTimers.get('c_' + id));
+          remaskTimers.set('c_' + id, setTimeout(() => {
+            revealedCreds.delete(id);
+            remaskTimers.delete('c_' + id);
+            if (KV.UI.ctx.view === 'vault' && KV.UI.ctx.vaultTab === 'creds') KV.UI.render();
+          }, 20000));
+        }
+        KV.UI.render();
+      });
+    });
+    root.querySelectorAll('[data-copy-cred]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const [id, field] = b.dataset.copyCred.split('::');
+        const item = S().getCredentials().find((c) => c.id === id);
+        if (!item) return;
+        const labels = { accountNumber: 'Account #', username: 'Username', password: 'Password', upiId: 'UPI ID' };
+        KV.Cards.copySensitive(item[field] || '', labels[field] || 'Value', 30);
       });
     });
     root.querySelectorAll('[data-ef]').forEach((b) => {
