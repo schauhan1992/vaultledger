@@ -1067,8 +1067,199 @@ KV.Modals = (() => {
     });
   }
 
+  // =========================================================================
+  // 6. BITWARDEN-STYLE ENCRYPTED CREDIT CARD MODAL
+  // =========================================================================
+  function openCardModal(cardId = null) {
+    const state = S().get();
+    const C = KV.Cards;
+    const editing = cardId ? S().getCards().find((c) => c.id === cardId) : null;
+    const companies = state.entities.filter((e) => !e.isArchived && e.type === 'company');
+
+    const html = `
+      <div class="modal-header">
+        <h3>${editing ? 'Edit Encrypted Card' : 'Add Card to Encrypted Vault'}</h3>
+        <button class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="crd-form" class="modal-body">
+        ${!S().isVaultEncrypted() ? `<div class="badge badge-warn" style="align-self:stretch;justify-content:space-between;padding:8px 10px;border-radius:10px;white-space:normal;">
+          <span>⚠ Enable AES-256-GCM encryption first so this card is never stored in plaintext.</span>
+          <button type="button" class="btn btn-xs btn-primary" id="crd-enc-now">Encrypt Now</button>
+        </div>` : `<div class="badge badge-brand" style="align-self:flex-start;">🛡️ Protected by AES-256-GCM</div>`}
+
+        <div class="form-grid">
+          <div class="field span-2">
+            <label>Card Nickname</label>
+            <input class="input" id="cf-nick" required placeholder="e.g., Apex Corporate Visa, Personal Travel Card" value="${U().esc(editing?.nickname || '')}" />
+          </div>
+          <div class="field span-2">
+            <label>Card Number <span id="cf-brand-badge" class="badge badge-muted" style="margin-left:6px;">${editing ? U().esc(C.BRANDS[editing.brand]?.label || 'Card') : 'Auto-detect'}</span></label>
+            <div style="display:flex;gap:6px;">
+              <input class="input mono" id="cf-number" required inputmode="numeric" autocomplete="off" placeholder="0000 0000 0000 0000" value="${editing ? U().esc(C.formatNumber(editing.number)) : ''}" />
+            </div>
+            <span class="field-hint" id="cf-luhn-hint">Enter card digits — brand &amp; Luhn checksum auto-validate</span>
+          </div>
+          <div class="field span-2">
+            <label>Cardholder Name</label>
+            <input class="input" id="cf-holder" required placeholder="Name as printed on card" value="${U().esc(editing?.holderName || '')}" />
+          </div>
+          <div class="field">
+            <label>Expiry (MM/YY)</label>
+            <input class="input mono" id="cf-expiry" required maxlength="5" inputmode="numeric" placeholder="08/29" value="${U().esc(editing?.expiry || '')}" />
+          </div>
+          <div class="field">
+            <label>CVV / Security Code</label>
+            <div style="display:flex;gap:5px;">
+              <input class="input mono" type="password" id="cf-cvv" maxlength="4" inputmode="numeric" autocomplete="new-password" placeholder="•••" value="${U().esc(editing?.cvv || '')}" />
+              <button type="button" class="icon-btn" id="cf-toggle-cvv" title="Show/Hide CVV">👁</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Card PIN (optional)</label>
+            <div style="display:flex;gap:5px;">
+              <input class="input mono" type="password" id="cf-pin" maxlength="6" inputmode="numeric" autocomplete="new-password" placeholder="••••" value="${U().esc(editing?.pin || '')}" />
+              <button type="button" class="icon-btn" id="cf-toggle-pin" title="Show/Hide PIN">👁</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Issuing Bank</label>
+            <input class="input" id="cf-bank" placeholder="e.g., Chase, HDFC, Amex, Citi" value="${U().esc(editing?.bank || '')}" />
+          </div>
+          <div class="field">
+            <label>Card Type</label>
+            <select class="select" id="cf-type">
+              <option value="credit" ${(editing?.cardType || 'credit') === 'credit' ? 'selected' : ''}>Credit Card</option>
+              <option value="debit" ${editing?.cardType === 'debit' ? 'selected' : ''}>Debit Card</option>
+              <option value="virtual" ${editing?.cardType === 'virtual' ? 'selected' : ''}>Virtual Card</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Scope</label>
+            <select class="select" id="cf-scope">
+              <option value="business" ${(editing?.scope || 'business') === 'business' ? 'selected' : ''}>🏢 Business</option>
+              <option value="personal" ${editing?.scope === 'personal' ? 'selected' : ''}>👤 Personal</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Linked Entity (optional)</label>
+            <select class="select" id="cf-entity">
+              <option value="">None / General</option>
+              ${companies.map((e) => `<option value="${U().esc(e.id)}" ${editing?.entityId === e.id ? 'selected' : ''}>${U().esc(e.icon)} ${U().esc(e.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Credit Limit (optional)</label>
+            <input class="input num" type="number" step="1" min="0" id="cf-limit" placeholder="e.g., 250000" value="${editing?.creditLimitPaise ? editing.creditLimitPaise / 100 : ''}" />
+          </div>
+          <div class="field">
+            <label>Billing Cycle Day (1–31)</label>
+            <input class="input num" type="number" min="1" max="31" id="cf-billday" placeholder="e.g., 15" value="${editing?.billingDay || ''}" />
+          </div>
+          <div class="field">
+            <label>Network Override</label>
+            <select class="select" id="cf-brand">
+              <option value="auto">Auto-detect</option>
+              ${Object.entries(C.BRANDS).map(([k, v]) => `<option value="${k}" ${editing?.brand === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field span-2">
+            <label>Billing Address / ZIP (optional)</label>
+            <input class="input" id="cf-addr" placeholder="Street, City, Postal Code" value="${U().esc(editing?.billingAddress || '')}" />
+          </div>
+          <div class="field span-2">
+            <label>Encrypted Notes</label>
+            <textarea class="textarea" id="cf-notes" placeholder="Customer care number, rewards tier, autopay details...">${U().esc(editing?.notes || '')}</textarea>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <div>${editing ? `<button type="button" class="btn btn-sm btn-danger-soft" id="cf-delete">Delete Card</button>` : ''}</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+          <button type="submit" form="crd-form" class="btn btn-primary">${editing ? 'Save Card' : 'Save Encrypted Card'}</button>
+        </div>
+      </div>
+    `;
+
+    KV.UI.openModal(html, {
+      size: 'wide',
+      onMount: (d) => {
+        const numInp = d.querySelector('#cf-number');
+        const expInp = d.querySelector('#cf-expiry');
+        const brandBadge = d.querySelector('#cf-brand-badge');
+        const luhnHint = d.querySelector('#cf-luhn-hint');
+
+        const updateCardMeta = () => {
+          const digits = C.digitsOnly(numInp.value);
+          const brand = C.detectBrand(digits);
+          brandBadge.textContent = digits.length ? (C.BRANDS[brand]?.label || 'Card') : 'Auto-detect';
+          if (digits.length >= 13) {
+            const ok = C.luhnCheck(digits);
+            luhnHint.textContent = ok ? '✓ Valid card number checksum (Luhn passed)' : '⚠ Checksum warning — double-check digits (still saveable)';
+            luhnHint.style.color = ok ? 'var(--brand)' : 'var(--warn)';
+          } else {
+            luhnHint.textContent = 'Enter card digits — brand & Luhn checksum auto-validate';
+            luhnHint.style.color = '';
+          }
+        };
+        numInp.addEventListener('input', () => {
+          numInp.value = C.formatNumber(numInp.value);
+          updateCardMeta();
+        });
+        expInp.addEventListener('input', () => { expInp.value = C.formatExpiry(expInp.value); });
+        updateCardMeta();
+
+        d.querySelector('#cf-toggle-cvv').addEventListener('click', () => {
+          const inp = d.querySelector('#cf-cvv');
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        });
+        d.querySelector('#cf-toggle-pin').addEventListener('click', () => {
+          const inp = d.querySelector('#cf-pin');
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        });
+        d.querySelector('#crd-enc-now')?.addEventListener('click', () => openVaultEncryptModal('enable'));
+        d.querySelector('#cf-delete')?.addEventListener('click', () => {
+          if (confirm(`Permanently delete "${editing.nickname}" from your vault?`)) {
+            S().deleteCard(editing.id);
+            U().toast('Card deleted');
+            KV.UI.closeModal();
+            KV.UI.render();
+          }
+        });
+        d.querySelector('#crd-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const digits = C.digitsOnly(numInp.value);
+          if (digits.length < 12) { U().toast('Enter a valid card number (at least 12 digits)', 'error'); return; }
+          S().saveCard({
+            id: editing?.id,
+            nickname: d.querySelector('#cf-nick').value,
+            number: digits,
+            holderName: d.querySelector('#cf-holder').value,
+            expiry: d.querySelector('#cf-expiry').value,
+            cvv: d.querySelector('#cf-cvv').value,
+            pin: d.querySelector('#cf-pin').value,
+            bank: d.querySelector('#cf-bank').value,
+            cardType: d.querySelector('#cf-type').value,
+            scope: d.querySelector('#cf-scope').value,
+            entityId: d.querySelector('#cf-entity').value,
+            creditLimit: d.querySelector('#cf-limit').value || 0,
+            billingDay: d.querySelector('#cf-billday').value || null,
+            brand: d.querySelector('#cf-brand').value,
+            billingAddress: d.querySelector('#cf-addr').value,
+            notes: d.querySelector('#cf-notes').value
+          });
+          KV.UI.ctx.vaultTab = 'cards';
+          U().toast(S().isVaultEncrypted() ? 'Card saved & encrypted with AES-256-GCM!' : 'Card saved (enable AES-256 encryption for full safety)');
+          KV.UI.closeModal();
+          KV.UI.render();
+        });
+      }
+    });
+  }
+
   return {
     openTxModal, openTxDetailModal, openEntityModal, openAddMemberModal,
-    openSettingsModal, openVaultUnlockModal, openVaultEncryptModal, openEncryptedBackupModal
+    openSettingsModal, openVaultUnlockModal, openVaultEncryptModal, openEncryptedBackupModal,
+    openCardModal
   };
 })();

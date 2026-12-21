@@ -8,6 +8,8 @@ KV.UI = (() => {
     entityTab: 'ledger',
     entityFilter: 'all',
     ledgerFilters: { entityId: 'all', type: 'all', mode: 'all', status: 'all', q: '', showDeleted: false },
+    vaultTab: 'ledgers',
+    cardFilter: { q: '', scope: 'all' },
     splitsEntityId: 'master'
   };
 

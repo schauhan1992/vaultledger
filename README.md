@@ -19,8 +19,9 @@ A zero-dependency, offline-first Web App & installable PWA built for partners ru
 5. **Cash-in-Hand Tracking:** Live balance of cash, bank, UPI, and card movement per partner.
 6. **Two-Party Handshake Confirmation & Immutable Audit Trail:** Pending/Confirmed/Disputed statuses, soft-deletes, and full edit history diff log.
 7. **Smart Natural-Language Quick Add:** Type `"gave 50k cash to Daniel from Apex"` or `"1800 dinner equal Alex Daniel Ryan Coastal"`.
-8. **Reports & Sharing:** Formatted group summary copy, CSV/Excel export, Print-ready PDF statements, and AES-256 encrypted JSON Backup & Restore.
-9. **Monthly Sign-Off Lock:** Lock past months so settled records can't be accidentally changed.
+8. **Bitwarden-style Encrypted Card Vault:** Store credit, debit & virtual cards inside the **AES-256-GCM Secret Vault** (brand auto-detect, Luhn checksum validation, masked by default, 20-second auto-re-mask reveal, 30-second clipboard auto-clear, expiry badges, company linking, and zero plaintext on disk).
+9. **Reports & Sharing:** Formatted group summary copy, CSV/Excel export, Print-ready PDF statements, and AES-256 encrypted JSON Backup & Restore.
+10. **Monthly Sign-Off Lock:** Lock past months so settled records can't be accidentally changed.
 
 ## Moving to Cloud Multi-Device Sync (Supabase / PostgreSQL)
 All data is stored locally with integer precision (`amountPaise`) so your browser works immediately and offline. When you're ready for real-time sync across all 3 partners' phones, run `supabase/schema.sql` in a Supabase project and connect a sync adapter.
