@@ -10,6 +10,7 @@ KV.UI = (() => {
     ledgerFilters: { entityId: 'all', type: 'all', mode: 'all', status: 'all', q: '', showDeleted: false },
     vaultTab: 'ledgers',
     cardFilter: { q: '', scope: 'all' },
+    credFilter: { q: '', kind: 'all' },
     splitsEntityId: 'master'
   };
 
