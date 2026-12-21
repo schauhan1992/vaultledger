@@ -1,0 +1,15 @@
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Never commit personal exported backups or secrets
+*.kvbak.json
+*.vlbak.json
+*backup*.json
+.env
+.env.*

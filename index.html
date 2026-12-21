@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#059669" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>VaultLedger — Private Multi-Entity Ledger &amp; Splitwise</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./css/styles.css?v=4" />
+</head>
+<body>
+  <!-- Lock Screen Overlay -->
+  <div id="lock-screen" class="lock-screen hidden" aria-modal="true" role="dialog">
+    <div class="lock-card">
+      <img src="./assets/icon.svg" alt="VaultLedger" class="lock-logo" />
+      <h1 class="lock-title" id="lock-title">VaultLedger Locked</h1>
+      <p class="lock-subtitle" id="lock-subtitle">Enter your 4-digit PIN to access private records</p>
+      <div class="pin-dots" id="pin-dots">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="pin-error" id="pin-error"></div>
+      <div class="pin-pad" id="pin-pad">
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" data-key="clear" class="pin-action">C</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key="back" class="pin-action" aria-label="Backspace">&#9003;</button>
+      </div>
+      <p class="lock-hint" id="lock-hint">Default PIN: <strong>1234</strong> &bull; Secret Vault PIN: <strong>9999</strong></p>
+      <button type="button" id="lock-cancel-btn" class="btn btn-ghost hidden">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app" class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <img src="./assets/icon.svg" alt="VaultLedger" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-name">VaultLedger</div>
+          <div class="brand-tag">Private Ledger &amp; Splits</div>
+        </div>
+      </div>
+
+      <nav class="side-nav" id="side-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">&#9632;</span><span>Master Ledger</span>
+        </button>
+        <button class="nav-item" data-view="entities">
+          <span class="nav-icon">&#9670;</span><span>Entities &amp; Groups</span>
+          <span class="nav-badge" id="nav-entity-count">0</span>
+        </button>
+        <button class="nav-item" data-view="ledger">
+          <span class="nav-icon">&#8801;</span><span>Full Ledger</span>
+        </button>
+        <button class="nav-item" data-view="splits">
+          <span class="nav-icon">&#8644;</span><span>Splitwise &amp; Settle</span>
+        </button>
+        <button class="nav-item" data-view="people">
+          <span class="nav-icon">&#9679;</span><span>Partners &amp; Cash</span>
+        </button>
+        <button class="nav-item" data-view="approvals">
+          <span class="nav-icon">&#10003;</span><span>Approvals &amp; Audit</span>
+          <span class="nav-badge warn hidden" id="nav-pending-count">0</span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <span class="nav-icon">&#9636;</span><span>Reports &amp; Export</span>
+        </button>
+        <button class="nav-item" data-view="vault">
+          <span class="nav-icon">&#128274;</span><span>Secret Vault</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-entities">
+        <div class="sidebar-section-head">
+          <span>Quick Entities</span>
+          <button class="icon-btn-sm" id="btn-quick-new-entity" title="New Entity">+</button>
+        </div>
+        <div id="sidebar-entity-list" class="sidebar-entity-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-switch-wrap">
+          <label for="active-user-select" class="micro-label">Viewing as</label>
+          <select id="active-user-select" class="select-sm"></select>
+        </div>
+        <div class="footer-actions">
+          <button class="icon-btn" id="btn-stealth" title="Hide / Show Balances">&#128065;</button>
+          <button class="icon-btn" id="btn-theme" title="Toggle Dark / Light Mode">&#9790;</button>
+          <button class="icon-btn" id="btn-lock-app" title="Lock App Now">&#128274;</button>
+          <button class="icon-btn" id="btn-settings" title="Settings &amp; Backup">&#9881;</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="btn-menu" aria-label="Open menu">&#9776;</button>
+          <div>
+            <h2 class="page-title" id="page-title">Master Ledger</h2>
+            <p class="page-subtitle" id="page-subtitle">Unified view across companies, partners &amp; groups</p>
+          </div>
+        </div>
+
+        <form class="quick-add-bar" id="quick-add-form" autocomplete="off">
+          <span class="qa-spark">&#9889;</span>
+          <input
+            type="text"
+            id="quick-add-input"
+            placeholder='Quick add: "gave 50k cash to Daniel from Apex" or "1800 dinner equal Coastal"'
+            aria-label="Natural language quick add"
+          />
+          <button type="submit" class="btn btn-sm btn-ghost">Parse</button>
+        </form>
+
+        <div class="topbar-right">
+          <button class="icon-btn mobile-only" id="btn-stealth-mobile" title="Hide/Show Balances">&#128065;</button>
+          <button class="icon-btn mobile-only" id="btn-lock-mobile" title="Lock App">&#128274;</button>
+          <button class="btn btn-primary" id="btn-add-tx">
+            <span>+</span><span class="hide-xs"> New Entry</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Mobile Drawer Overlay -->
+  <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" id="bottom-nav">
+    <button class="bnav-item active" data-view="dashboard">
+      <span class="bnav-icon">&#9632;</span><span>Master</span>
+    </button>
+    <button class="bnav-item" data-view="entities">
+      <span class="bnav-icon">&#9670;</span><span>Entities</span>
+    </button>
+    <button class="bnav-fab" id="btn-fab-add" aria-label="Add Entry">+</button>
+    <button class="bnav-item" data-view="splits">
+      <span class="bnav-icon">&#8644;</span><span>Splits</span>
+    </button>
+    <button class="bnav-item" data-view="ledger">
+      <span class="bnav-icon">&#8801;</span><span>Ledger</span>
+    </button>
+  </nav>
+
+  <!-- Generic Modal Host -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-dialog" id="modal-dialog"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- App Scripts (global namespace window.KV so both file:// and http:// PWA work seamlessly) -->
+  <script src="./js/utils.js?v=4"></script>
+  <script src="./js/crypto.js?v=4"></script>
+  <script src="./js/seed.js?v=4"></script>
+  <script src="./js/store.js?v=4"></script>
+  <script src="./js/splits.js?v=4"></script>
+  <script src="./js/parser.js?v=4"></script>
+  <script src="./js/ui-core.js?v=4"></script>
+  <script src="./js/ui-views.js?v=4"></script>
+  <script src="./js/ui-modals.js?v=4"></script>
+  <script src="./js/app.js?v=4"></script>
+</body>
+</html>

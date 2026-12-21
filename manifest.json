@@ -1,0 +1,18 @@
+{
+  "name": "VaultLedger — Multi-Entity Private Ledger & Splitwise",
+  "short_name": "VaultLedger",
+  "description": "Private record keeping, multi-company partner ledger, cash/bank tracking, and full Splitwise expense splitting.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#059669",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
